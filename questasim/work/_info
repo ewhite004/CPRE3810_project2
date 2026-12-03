@@ -1,0 +1,197 @@
+m255
+K4
+z2
+!s12c _opt
+Z0 !s99 nomlopt
+!s11e vcom 2026.2 2026.05, May 18 2026
+13
+!s112 1.1
+!i10d 8192
+!i10e 25
+!i10f 100
+cModel Technology
+Z1 d/home/zsexton/cpre3810/cpre3810-toolflow/proj/proj2/questasim
+T_opt
+!i145 1
+!i144 0
+!s110 1796261321
+V:G]m]bkFnJj[61YD7TQUY2
+04 25 4 work hwp_pipeline_registers_tb test 1
+=1-005056b6182d-6b10c5c8-db33d-73b0
+R0
+!s12f OEM100
+!s12b OEM100
+!s124 OEM100
+!s135 nogc
+!i152 0
+o-quiet -auto_acc_if_foreign -work work
+tCvgOpt 0
+n@_opt
+OL;O;2026.2;84
+Edffg
+Z2 w1794491842
+Z3 DPx3 std 6 textio 0 22 <UlP6K1@RDQa_MJ[:UEnP2
+Z4 DPx4 ieee 14 std_logic_1164 0 22 TDbGXLH=YSoj9JRY2gkNY0
+!i122 0
+R1
+Z5 8/home/zsexton/cpre3810/cpre3810-toolflow/proj/proj2/questasim/dffg.vhd
+Z6 F/home/zsexton/cpre3810/cpre3810-toolflow/proj/proj2/questasim/dffg.vhd
+l0
+L23 1
+V<]b9Vm3e`GAN;Cnj:57L>2
+!s100 T4gcXQGMCgKJbn8XhBM;b0
+Z7 OL;C;2026.2;84
+32
+Z8 !s110 1796261264
+!i10b 1
+Z9 !s108 1796261264.000000
+Z10 !s90 -reportprogress|300|-work|work|/home/zsexton/cpre3810/cpre3810-toolflow/proj/proj2/questasim/dffg.vhd|
+Z11 !s107 /home/zsexton/cpre3810/cpre3810-toolflow/proj/proj2/questasim/dffg.vhd|
+!i113 0
+Z12 o-work work
+Z13 tExplicit 1 CvgOpt 0
+Amixed
+R3
+R4
+DEx4 work 4 dffg 0 22 <]b9Vm3e`GAN;Cnj:57L>2
+!i122 0
+l37
+L33 29
+V`CHXPZKVEek`3gFWL_zFm2
+!s100 iOdlTUid@@]UimFK_53^C1
+R7
+32
+R8
+!i10b 1
+R9
+R10
+R11
+!i113 0
+R12
+R13
+Edffg_n
+R2
+R3
+R4
+!i122 1
+R1
+Z14 8/home/zsexton/cpre3810/cpre3810-toolflow/proj/proj2/questasim/dffg_N.vhd
+Z15 F/home/zsexton/cpre3810/cpre3810-toolflow/proj/proj2/questasim/dffg_N.vhd
+l0
+L4 1
+VlEhUSVRnKT7?LeHJiZnz:1
+!s100 @__oi1nRcY5zWIiEDDnlk1
+R7
+32
+Z16 !s110 1796261265
+!i10b 1
+R9
+Z17 !s90 -reportprogress|300|-work|work|/home/zsexton/cpre3810/cpre3810-toolflow/proj/proj2/questasim/dffg_N.vhd|
+Z18 !s107 /home/zsexton/cpre3810/cpre3810-toolflow/proj/proj2/questasim/dffg_N.vhd|
+!i113 0
+R12
+R13
+Astructural
+R3
+R4
+DEx4 work 6 dffg_n 0 22 lEhUSVRnKT7?LeHJiZnz:1
+!i122 1
+l24
+L14 22
+VhWI4NTgTLESFGJn2WVQY:0
+!s100 7]dKKgK9f:YV3:VdzgX510
+R7
+32
+R16
+!i10b 1
+R9
+R17
+R18
+!i113 0
+R12
+R13
+Ehwp_pipe_reg
+Z19 w1796259643
+R3
+R4
+!i122 2
+R1
+Z20 8/home/zsexton/cpre3810/cpre3810-toolflow/proj/proj2/questasim/hwp_pipe_reg.vhd
+Z21 F/home/zsexton/cpre3810/cpre3810-toolflow/proj/proj2/questasim/hwp_pipe_reg.vhd
+l0
+L5 1
+VMm1_G06[=IYzQFN[QLgjI0
+!s100 dzAZMTeM>?EaG7^AFSZN70
+R7
+32
+R16
+!i10b 1
+Z22 !s108 1796261265.000000
+Z23 !s90 -reportprogress|300|-work|work|/home/zsexton/cpre3810/cpre3810-toolflow/proj/proj2/questasim/hwp_pipe_reg.vhd|
+Z24 !s107 /home/zsexton/cpre3810/cpre3810-toolflow/proj/proj2/questasim/hwp_pipe_reg.vhd|
+!i113 0
+R12
+R13
+Astructural
+R3
+R4
+Z25 DEx4 work 12 hwp_pipe_reg 0 22 Mm1_G06[=IYzQFN[QLgjI0
+!i122 2
+l21
+L12 18
+VLKFflCB6LMP@A<ag^z7R`2
+!s100 TAAjEO=mA<W:97CQTl8Od3
+R7
+32
+R16
+!i10b 1
+R22
+R23
+R24
+!i113 0
+R12
+R13
+Ehwp_pipeline_registers_tb
+Z26 w1796260540
+Z27 DPx4 ieee 11 numeric_std 0 22 m=kP7jRZW]kY;6MU;0z<22
+R3
+R4
+!i122 3
+R1
+Z28 8/home/zsexton/cpre3810/cpre3810-toolflow/proj/proj2/questasim/hwp_pipeline_registers_tb.vhd
+Z29 F/home/zsexton/cpre3810/cpre3810-toolflow/proj/proj2/questasim/hwp_pipeline_registers_tb.vhd
+l0
+L8 1
+V4`loVZfG<d9jA_mF^O4^a1
+!s100 L0U4YQ[id=>naC2AR8K<22
+R7
+32
+R16
+!i10b 1
+R22
+Z30 !s90 -reportprogress|300|-work|work|/home/zsexton/cpre3810/cpre3810-toolflow/proj/proj2/questasim/hwp_pipeline_registers_tb.vhd|
+Z31 !s107 /home/zsexton/cpre3810/cpre3810-toolflow/proj/proj2/questasim/hwp_pipeline_registers_tb.vhd|
+!i113 0
+R12
+R13
+Atest
+R25
+R27
+R3
+R4
+DEx4 work 25 hwp_pipeline_registers_tb 0 22 4`loVZfG<d9jA_mF^O4^a1
+!i122 3
+l19
+L11 82
+Vm6Il_`CiCIRa[TiiiKSAY2
+!s100 Md;26h84J2A6h90dDF8dI1
+R7
+32
+R16
+!i10b 1
+R22
+R30
+R31
+!i113 0
+R12
+R13

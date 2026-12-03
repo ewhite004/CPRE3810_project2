@@ -118,8 +118,19 @@ architecture structure of RISCV_Processor is
   -- WB stage
   signal s_Logical_out  : std_logic_vector(N-1 downto 0);      -- ALU result or load data
 
+  -- hwp: Load-use interlock and independent pipeline register controls
+  signal s_LoadUseStall, s_ID_EX_Flush, s_EX_MEM_Flush : std_logic;
+  signal s_IF_ID_Flush : std_logic;
+  signal s_ID_EX_WE, s_EX_MEM_WE, s_MEM_WB_WE : std_logic;
+  signal s_ID_uses_rs1, s_ID_uses_rs2 : std_logic;
+  signal s_EX_MEM_forward, s_MEM_WB_forward : std_logic;
+  signal s_MEM_forward_data : std_logic_vector(N-1 downto 0);
+  signal s_EX_rs1_mem, s_EX_rs2_mem : std_logic_vector(N-1 downto 0);
+  signal s_ID_opcode : std_logic_vector(6 downto 0);
+
   --hazard detection signals TODO
 
+  -- hwp: EX forwarding selects from MEM (ALU/alternate) and WB (final result)
   --forwarding signals TODO
 
   -- Components
@@ -164,6 +175,8 @@ architecture structure of RISCV_Processor is
     port(Opcode   : in std_logic_vector(7-1 downto 0);
          auipc, jal, jalr: out std_logic;
          ALU_Op: out std_logic_vector(2-1 downto 0);
+         -- changed: Match the existing control entity's dMem_be port
+         dMem_be : out std_logic_vector(3 downto 0);
          branch, MemRead, memToReg , memWrite,ALU_Src, regWrite, useImm: out std_logic);
   end component;
 
@@ -210,6 +223,14 @@ architecture structure of RISCV_Processor is
          o_Q   : out std_logic_vector(N-1 downto 0));
   end component;
 
+  -- hwp: Register wrapper provides stall and synchronous flush with flush priority
+  component hwp_pipe_reg is
+    generic(N : integer := 32);
+    port(i_CLK, i_RST, i_STALL, i_FLUSH : in std_logic;
+         i_D : in std_logic_vector(N-1 downto 0);
+         o_Q : out std_logic_vector(N-1 downto 0));
+  end component;
+
   component ALUControl is
     port(i_ALUOp      : in std_logic_vector(1 downto 0);
          i_Funct3     : in std_logic_vector(2 downto 0);
@@ -229,9 +250,29 @@ architecture structure of RISCV_Processor is
 begin
   s_Ovfl <= '0';
 
+  -- changed: PC and IF/ID hold on load-use hazard; redirects override holds
   --TODO: Stall stuff
-  s_PC_WE    <= '1';
-  s_IF_ID_WE <= '1';
+  s_PC_WE    <= not s_LoadUseStall or s_MEM_PCSrc;
+  s_IF_ID_WE <= not s_LoadUseStall or s_MEM_PCSrc;
+
+  -- hwp: Decode source-register usage so immediate and jump instructions avoid false hazards
+  s_ID_opcode <= s_Inst(6 downto 0);
+  s_ID_uses_rs1 <= '1' when s_ID_opcode = "0110011" or s_ID_opcode = "0010011" or
+                            s_ID_opcode = "0000011" or s_ID_opcode = "0100011" or
+                            s_ID_opcode = "1100011" or s_ID_opcode = "1100111" else '0';
+  s_ID_uses_rs2 <= '1' when s_ID_opcode = "0110011" or s_ID_opcode = "0100011" or
+                            s_ID_opcode = "1100011" else '0';
+  s_LoadUseStall <= '1' when s_IF_ID_valid_q(0) = '1' and s_ID_EX_M(1) = '1' and
+                             s_ID_EX_WB(0) = '1' and s_ID_EX_rd /= "00000" and
+                             ((s_ID_uses_rs1 = '1' and s_ID_EX_rd = s_Inst(19 downto 15)) or
+                              (s_ID_uses_rs2 = '1' and s_ID_EX_rd = s_Inst(24 downto 20)))
+                    else '0';
+  s_IF_ID_Flush <= s_MEM_PCSrc;
+  s_ID_EX_Flush <= s_MEM_PCSrc or s_LoadUseStall;
+  s_EX_MEM_Flush <= s_MEM_PCSrc;
+  s_ID_EX_WE <= '1';
+  s_EX_MEM_WE <= '1';
+  s_MEM_WB_WE <= '1';
 
 
   -- IF STAGE
@@ -284,28 +325,29 @@ begin
              i_D1 => s_MEM_Target,
              o_O  => s_NextPC);
 
+  -- changed: IF/ID register flushes wrong-path fetch and stalls without losing instruction
   -- IF/ID REGISTER
-  IF_ID_PC_reg:dffg_N
+  IF_ID_PC_reg:hwp_pipe_reg
     generic map(N => N)
-    port map(i_CLK => iCLK, i_RST => iRST, i_WE => s_IF_ID_WE,
+    port map(i_CLK => iCLK, i_RST => iRST, i_STALL => not s_IF_ID_WE, i_FLUSH => s_IF_ID_Flush,
              i_D => s_PC, o_Q => s_IF_ID_PC);
 
-  IF_ID_PC4_reg:dffg_N
+  IF_ID_PC4_reg:hwp_pipe_reg
     generic map(N => N)
-    port map(i_CLK => iCLK, i_RST => iRST, i_WE => s_IF_ID_WE,
+    port map(i_CLK => iCLK, i_RST => iRST, i_STALL => not s_IF_ID_WE, i_FLUSH => s_IF_ID_Flush,
              i_D => s_PC_Increment, o_Q => s_IF_ID_PC4);
 
-  IF_ID_Inst_reg:dffg_N
+  IF_ID_Inst_reg:hwp_pipe_reg
     generic map(N => N)
-    port map(i_CLK => iCLK, i_RST => iRST, i_WE => s_IF_ID_WE,
+    port map(i_CLK => iCLK, i_RST => iRST, i_STALL => not s_IF_ID_WE, i_FLUSH => s_IF_ID_Flush,
              i_D => s_IF_Inst, o_Q => s_IF_ID_Inst);
 
   -- valid bit: 0 after reset and for the instruction fetched while a
   -- branch/jump is being taken in MEM (wrong path)
   s_IF_ID_valid_d(0) <= not s_MEM_PCSrc;
-  IF_ID_valid_reg:dffg_N
+  IF_ID_valid_reg:hwp_pipe_reg
     generic map(N => 1)
-    port map(i_CLK => iCLK, i_RST => iRST, i_WE => s_IF_ID_WE,
+    port map(i_CLK => iCLK, i_RST => iRST, i_STALL => not s_IF_ID_WE, i_FLUSH => s_IF_ID_Flush,
              i_D => s_IF_ID_valid_d, o_Q => s_IF_ID_valid_q);
 
   s_Inst <= s_IF_ID_Inst;
@@ -318,6 +360,8 @@ begin
              jal      => s_control_jal,
              jalr     => s_control_jalr,
              ALU_Op   => s_ALU_OP,
+             -- changed: Unused control byte-enable port mapped open
+             dMem_be => open,
              branch   => s_control_branch_EN,
              MemRead  => s_control_memRead_EN,
              memToReg => s_control_memToReg_sel,
@@ -357,59 +401,77 @@ begin
   s_ID_EX_in <= (others => '0') when s_ID_go = '0' else
                 s_Inst(30) & s_control_auipc & s_control_useImm_sel & s_control_AluSrc_sel & s_ALU_OP;
 
+  -- changed: ID/EX inserts a bubble on load-use hazards and redirects
   -- ID/EX REGISTER
-  ID_EX_WB_reg:dffg_N
+  ID_EX_WB_reg:hwp_pipe_reg
     generic map(N => 8)
-    port map(i_CLK => iCLK, i_RST => iRST, i_WE => '1', i_D => s_ID_WB_in, o_Q => s_ID_EX_WB);
+    port map(i_CLK => iCLK, i_RST => iRST, i_STALL => not s_ID_EX_WE, i_FLUSH => s_ID_EX_Flush, i_D => s_ID_WB_in, o_Q => s_ID_EX_WB);
 
-  ID_EX_M_reg:dffg_N
+  ID_EX_M_reg:hwp_pipe_reg
     generic map(N => 6)
-    port map(i_CLK => iCLK, i_RST => iRST, i_WE => '1', i_D => s_ID_M_in, o_Q => s_ID_EX_M);
+    port map(i_CLK => iCLK, i_RST => iRST, i_STALL => not s_ID_EX_WE, i_FLUSH => s_ID_EX_Flush, i_D => s_ID_M_in, o_Q => s_ID_EX_M);
 
-  ID_EX_EX_reg:dffg_N
+  ID_EX_EX_reg:hwp_pipe_reg
     generic map(N => 6)
-    port map(i_CLK => iCLK, i_RST => iRST, i_WE => '1', i_D => s_ID_EX_in, o_Q => s_ID_EX_EX);
+    port map(i_CLK => iCLK, i_RST => iRST, i_STALL => not s_ID_EX_WE, i_FLUSH => s_ID_EX_Flush, i_D => s_ID_EX_in, o_Q => s_ID_EX_EX);
 
-  ID_EX_PC_reg:dffg_N
+  ID_EX_PC_reg:hwp_pipe_reg
     generic map(N => N)
-    port map(i_CLK => iCLK, i_RST => iRST, i_WE => '1', i_D => s_IF_ID_PC, o_Q => s_ID_EX_PC);
+    port map(i_CLK => iCLK, i_RST => iRST, i_STALL => not s_ID_EX_WE, i_FLUSH => s_ID_EX_Flush, i_D => s_IF_ID_PC, o_Q => s_ID_EX_PC);
 
-  ID_EX_PC4_reg:dffg_N
+  ID_EX_PC4_reg:hwp_pipe_reg
     generic map(N => N)
-    port map(i_CLK => iCLK, i_RST => iRST, i_WE => '1', i_D => s_IF_ID_PC4, o_Q => s_ID_EX_PC4);
+    port map(i_CLK => iCLK, i_RST => iRST, i_STALL => not s_ID_EX_WE, i_FLUSH => s_ID_EX_Flush, i_D => s_IF_ID_PC4, o_Q => s_ID_EX_PC4);
 
-  ID_EX_rs1_reg:dffg_N
+  ID_EX_rs1_reg:hwp_pipe_reg
     generic map(N => N)
-    port map(i_CLK => iCLK, i_RST => iRST, i_WE => '1', i_D => s_RegRead1, o_Q => s_ID_EX_rs1);
+    port map(i_CLK => iCLK, i_RST => iRST, i_STALL => not s_ID_EX_WE, i_FLUSH => s_ID_EX_Flush, i_D => s_RegRead1, o_Q => s_ID_EX_rs1);
 
-  ID_EX_rs2_reg:dffg_N
+  ID_EX_rs2_reg:hwp_pipe_reg
     generic map(N => N)
-    port map(i_CLK => iCLK, i_RST => iRST, i_WE => '1', i_D => s_RegRead2, o_Q => s_ID_EX_rs2);
+    port map(i_CLK => iCLK, i_RST => iRST, i_STALL => not s_ID_EX_WE, i_FLUSH => s_ID_EX_Flush, i_D => s_RegRead2, o_Q => s_ID_EX_rs2);
 
-  ID_EX_imm_reg:dffg_N
+  ID_EX_imm_reg:hwp_pipe_reg
     generic map(N => N)
-    port map(i_CLK => iCLK, i_RST => iRST, i_WE => '1', i_D => s_imm_gen_res, o_Q => s_ID_EX_imm);
+    port map(i_CLK => iCLK, i_RST => iRST, i_STALL => not s_ID_EX_WE, i_FLUSH => s_ID_EX_Flush, i_D => s_imm_gen_res, o_Q => s_ID_EX_imm);
 
-  ID_EX_f3_reg:dffg_N
+  ID_EX_f3_reg:hwp_pipe_reg
     generic map(N => 3)
-    port map(i_CLK => iCLK, i_RST => iRST, i_WE => '1', i_D => s_Inst(14 downto 12), o_Q => s_ID_EX_f3);
+    port map(i_CLK => iCLK, i_RST => iRST, i_STALL => not s_ID_EX_WE, i_FLUSH => s_ID_EX_Flush, i_D => s_Inst(14 downto 12), o_Q => s_ID_EX_f3);
 
-  ID_EX_rd_reg:dffg_N
+  ID_EX_rd_reg:hwp_pipe_reg
     generic map(N => 5)
-    port map(i_CLK => iCLK, i_RST => iRST, i_WE => '1', i_D => s_Inst(11 downto 7), o_Q => s_ID_EX_rd);
+    port map(i_CLK => iCLK, i_RST => iRST, i_STALL => not s_ID_EX_WE, i_FLUSH => s_ID_EX_Flush, i_D => s_Inst(11 downto 7), o_Q => s_ID_EX_rd);
 
-  ID_EX_rs1Addr_reg:dffg_N
+  ID_EX_rs1Addr_reg:hwp_pipe_reg
     generic map(N => 5)
-    port map(i_CLK => iCLK, i_RST => iRST, i_WE => '1', i_D => s_Inst(19 downto 15), o_Q => s_ID_EX_rs1Addr);
+    port map(i_CLK => iCLK, i_RST => iRST, i_STALL => not s_ID_EX_WE, i_FLUSH => s_ID_EX_Flush, i_D => s_Inst(19 downto 15), o_Q => s_ID_EX_rs1Addr);
 
-  ID_EX_rs2Addr_reg:dffg_N
+  ID_EX_rs2Addr_reg:hwp_pipe_reg
     generic map(N => 5)
-    port map(i_CLK => iCLK, i_RST => iRST, i_WE => '1', i_D => s_Inst(24 downto 20), o_Q => s_ID_EX_rs2Addr);
+    port map(i_CLK => iCLK, i_RST => iRST, i_STALL => not s_ID_EX_WE, i_FLUSH => s_ID_EX_Flush, i_D => s_Inst(24 downto 20), o_Q => s_ID_EX_rs2Addr);
 
   -- EX STAGE
+  -- changed: Forward operands to EX from MEM or WB; newest matching producer wins
   -- TODO: Forwarding muxes
-  s_EX_ALU_A   <= s_ID_EX_rs1;
-  s_EX_rs2_fwd <= s_ID_EX_rs2;
+  s_MEM_forward_data <= s_MEM_Alt when s_EX_MEM_WB(2) = '1' else s_MEM_ALU_out;
+  s_EX_MEM_forward <= s_EX_MEM_WB(0) and not s_EX_MEM_M(1);
+  s_MEM_WB_forward <= s_MEM_WB_WB(0);
+
+  -- hwp: EX operand A forwarding from MEM then WB
+  s_EX_rs1_mem <= s_MEM_forward_data when s_EX_MEM_forward = '1' and
+                   s_MEM_rd /= "00000" and s_MEM_rd = s_ID_EX_rs1Addr else
+                   s_RegWrData when s_MEM_WB_forward = '1' and
+                   s_MEM_WB_rd /= "00000" and s_MEM_WB_rd = s_ID_EX_rs1Addr else
+                   s_ID_EX_rs1;
+  -- hwp: EX operand B/store-data forwarding from MEM then WB
+  s_EX_rs2_mem <= s_MEM_forward_data when s_EX_MEM_forward = '1' and
+                   s_MEM_rd /= "00000" and s_MEM_rd = s_ID_EX_rs2Addr else
+                   s_RegWrData when s_MEM_WB_forward = '1' and
+                   s_MEM_WB_rd /= "00000" and s_MEM_WB_rd = s_ID_EX_rs2Addr else
+                   s_ID_EX_rs2;
+  s_EX_ALU_A   <= s_EX_rs1_mem;
+  s_EX_rs2_fwd <= s_EX_rs2_mem;
 
   RS2_out_mux:mux2t1_N -- rs2 or immediate
     generic map(N => N)
@@ -470,43 +532,44 @@ begin
   s_EX_M_in  <= (others => '0') when s_MEM_PCSrc = '1' else s_ID_EX_M;
   s_EX_zero_vec(0) <= s_EX_ALU_zero;
 
+  -- changed: EX/MEM squashes the younger EX instruction on a MEM redirect
   -- EX/MEM REGISTER
-  EX_MEM_WB_reg:dffg_N
+  EX_MEM_WB_reg:hwp_pipe_reg
     generic map(N => 8)
-    port map(i_CLK => iCLK, i_RST => iRST, i_WE => '1', i_D => s_EX_WB_in, o_Q => s_EX_MEM_WB);
+    port map(i_CLK => iCLK, i_RST => iRST, i_STALL => not s_EX_MEM_WE, i_FLUSH => s_EX_MEM_Flush, i_D => s_EX_WB_in, o_Q => s_EX_MEM_WB);
 
-  EX_MEM_M_reg:dffg_N
+  EX_MEM_M_reg:hwp_pipe_reg
     generic map(N => 6)
-    port map(i_CLK => iCLK, i_RST => iRST, i_WE => '1', i_D => s_EX_M_in, o_Q => s_EX_MEM_M);
+    port map(i_CLK => iCLK, i_RST => iRST, i_STALL => not s_EX_MEM_WE, i_FLUSH => s_EX_MEM_Flush, i_D => s_EX_M_in, o_Q => s_EX_MEM_M);
 
-  EX_MEM_ALU_reg:dffg_N
+  EX_MEM_ALU_reg:hwp_pipe_reg
     generic map(N => N)
-    port map(i_CLK => iCLK, i_RST => iRST, i_WE => '1', i_D => s_EX_ALU_out, o_Q => s_MEM_ALU_out);
+    port map(i_CLK => iCLK, i_RST => iRST, i_STALL => not s_EX_MEM_WE, i_FLUSH => s_EX_MEM_Flush, i_D => s_EX_ALU_out, o_Q => s_MEM_ALU_out);
 
-  EX_MEM_zero_reg:dffg_N
+  EX_MEM_zero_reg:hwp_pipe_reg
     generic map(N => 1)
-    port map(i_CLK => iCLK, i_RST => iRST, i_WE => '1', i_D => s_EX_zero_vec, o_Q => s_MEM_aluZero_vec);
+    port map(i_CLK => iCLK, i_RST => iRST, i_STALL => not s_EX_MEM_WE, i_FLUSH => s_EX_MEM_Flush, i_D => s_EX_zero_vec, o_Q => s_MEM_aluZero_vec);
   s_MEM_aluZero <= s_MEM_aluZero_vec(0);
 
-  EX_MEM_Target_reg:dffg_N
+  EX_MEM_Target_reg:hwp_pipe_reg
     generic map(N => N)
-    port map(i_CLK => iCLK, i_RST => iRST, i_WE => '1', i_D => s_EX_Target, o_Q => s_MEM_Target);
+    port map(i_CLK => iCLK, i_RST => iRST, i_STALL => not s_EX_MEM_WE, i_FLUSH => s_EX_MEM_Flush, i_D => s_EX_Target, o_Q => s_MEM_Target);
 
-  EX_MEM_Alt_reg:dffg_N
+  EX_MEM_Alt_reg:hwp_pipe_reg
     generic map(N => N)
-    port map(i_CLK => iCLK, i_RST => iRST, i_WE => '1', i_D => s_EX_Alt, o_Q => s_MEM_Alt);
+    port map(i_CLK => iCLK, i_RST => iRST, i_STALL => not s_EX_MEM_WE, i_FLUSH => s_EX_MEM_Flush, i_D => s_EX_Alt, o_Q => s_MEM_Alt);
 
-  EX_MEM_rs2_reg:dffg_N
+  EX_MEM_rs2_reg:hwp_pipe_reg
     generic map(N => N)
-    port map(i_CLK => iCLK, i_RST => iRST, i_WE => '1', i_D => s_EX_rs2_fwd, o_Q => s_MEM_rs2);
+    port map(i_CLK => iCLK, i_RST => iRST, i_STALL => not s_EX_MEM_WE, i_FLUSH => s_EX_MEM_Flush, i_D => s_EX_rs2_fwd, o_Q => s_MEM_rs2);
 
-  EX_MEM_f3_reg:dffg_N
+  EX_MEM_f3_reg:hwp_pipe_reg
     generic map(N => 3)
-    port map(i_CLK => iCLK, i_RST => iRST, i_WE => '1', i_D => s_ID_EX_f3, o_Q => s_MEM_f3);
+    port map(i_CLK => iCLK, i_RST => iRST, i_STALL => not s_EX_MEM_WE, i_FLUSH => s_EX_MEM_Flush, i_D => s_ID_EX_f3, o_Q => s_MEM_f3);
 
-  EX_MEM_rd_reg:dffg_N
+  EX_MEM_rd_reg:hwp_pipe_reg
     generic map(N => 5)
-    port map(i_CLK => iCLK, i_RST => iRST, i_WE => '1', i_D => s_ID_EX_rd, o_Q => s_MEM_rd);
+    port map(i_CLK => iCLK, i_RST => iRST, i_STALL => not s_EX_MEM_WE, i_FLUSH => s_EX_MEM_Flush, i_D => s_ID_EX_rd, o_Q => s_MEM_rd);
 
   -- MEM STAGE
   s_DMemWr   <= s_EX_MEM_M(0);
@@ -560,26 +623,27 @@ begin
              i_B => s_MEM_jump,
              o_F => s_MEM_PCSrc);
 
+  -- changed: MEM/WB retains independent stall and flush controls
   -- MEM/WB REGISTER
-  MEM_WB_WB_reg:dffg_N
+  MEM_WB_WB_reg:hwp_pipe_reg
     generic map(N => 8)
-    port map(i_CLK => iCLK, i_RST => iRST, i_WE => '1', i_D => s_EX_MEM_WB, o_Q => s_MEM_WB_WB);
+    port map(i_CLK => iCLK, i_RST => iRST, i_STALL => not s_MEM_WB_WE, i_FLUSH => '0', i_D => s_EX_MEM_WB, o_Q => s_MEM_WB_WB);
 
-  MEM_WB_Load_reg:dffg_N
+  MEM_WB_Load_reg:hwp_pipe_reg
     generic map(N => N)
-    port map(i_CLK => iCLK, i_RST => iRST, i_WE => '1', i_D => s_MEM_LoadData, o_Q => s_MEM_WB_Load);
+    port map(i_CLK => iCLK, i_RST => iRST, i_STALL => not s_MEM_WB_WE, i_FLUSH => '0', i_D => s_MEM_LoadData, o_Q => s_MEM_WB_Load);
 
-  MEM_WB_ALU_reg:dffg_N
+  MEM_WB_ALU_reg:hwp_pipe_reg
     generic map(N => N)
-    port map(i_CLK => iCLK, i_RST => iRST, i_WE => '1', i_D => s_MEM_ALU_out, o_Q => s_MEM_WB_ALU);
+    port map(i_CLK => iCLK, i_RST => iRST, i_STALL => not s_MEM_WB_WE, i_FLUSH => '0', i_D => s_MEM_ALU_out, o_Q => s_MEM_WB_ALU);
 
-  MEM_WB_Alt_reg:dffg_N
+  MEM_WB_Alt_reg:hwp_pipe_reg
     generic map(N => N)
-    port map(i_CLK => iCLK, i_RST => iRST, i_WE => '1', i_D => s_MEM_Alt, o_Q => s_MEM_WB_Alt);
+    port map(i_CLK => iCLK, i_RST => iRST, i_STALL => not s_MEM_WB_WE, i_FLUSH => '0', i_D => s_MEM_Alt, o_Q => s_MEM_WB_Alt);
 
-  MEM_WB_rd_reg:dffg_N
+  MEM_WB_rd_reg:hwp_pipe_reg
     generic map(N => 5)
-    port map(i_CLK => iCLK, i_RST => iRST, i_WE => '1', i_D => s_MEM_rd, o_Q => s_MEM_WB_rd);
+    port map(i_CLK => iCLK, i_RST => iRST, i_STALL => not s_MEM_WB_WE, i_FLUSH => '0', i_D => s_MEM_rd, o_Q => s_MEM_WB_rd);
 
   -- WB STAGE
   Dmem_out_mux:mux2t1_N -- ALU result or load data

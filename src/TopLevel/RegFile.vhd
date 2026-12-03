@@ -43,6 +43,8 @@ end component;
 signal rd_wire:std_logic_vector(32-1 downto 0);
 signal s_we   :std_logic_vector(32-1 downto 0); -- added: decoder output gated with i_RegWr
 signal reg_rs: vector_32x32;
+-- hwp: Same-cycle writeback bypass for ID register reads
+signal s_read1_raw, s_read2_raw : std_logic_vector(31 downto 0);
 --signal s_B_inv,s_mux_r :std_logic_vector(N-1 downto 0);
 begin
 
@@ -73,15 +75,21 @@ rs1:mux32_32t1
 port map(
 	i_W_VV =>reg_rs,
 	i_SEL =>i_sel_rs1,
-       o_OUT =>o_DATA1
+       o_OUT =>s_read1_raw
 	);
 
 rs2:mux32_32t1
 port map(
 	i_W_VV =>reg_rs,
 	i_SEL =>i_sel_rs2,
-       o_OUT =>o_DATA2
+       o_OUT =>s_read2_raw
 	);
+
+-- changed: Bypass WB data when the ID read address matches the WB destination
+ o_DATA1 <= i_DATA when i_RegWr = '1' and i_WrEN_sel /= "00000" and
+                     i_sel_rs1 = i_WrEN_sel else s_read1_raw;
+ o_DATA2 <= i_DATA when i_RegWr = '1' and i_WrEN_sel /= "00000" and
+                     i_sel_rs2 = i_WrEN_sel else s_read2_raw;
 
 rd:decoder_5t32
 
