@@ -574,7 +574,12 @@ begin
   -- MEM STAGE
   s_DMemWr   <= s_EX_MEM_M(0);
   s_DMemAddr <= s_MEM_ALU_out;
-  s_DMemData <= s_MEM_rs2;
+  -- changed: Align store data with the selected byte lanes for SB and SH
+  with s_DMemAddr(1 downto 0) select
+    s_DMemData <= s_MEM_rs2                         when "00",
+                  s_MEM_rs2(23 downto 0) & x"00"    when "01",
+                  s_MEM_rs2(15 downto 0) & x"0000"  when "10",
+                  s_MEM_rs2(7 downto 0) & x"000000" when others;
 
   store_set:store_ext
     port map(i_Addr   => s_DMemAddr(1 downto 0),
